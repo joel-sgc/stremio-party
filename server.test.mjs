@@ -3,11 +3,24 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createAddon } from './server.mjs';
 import { broadcastDay, buildLineup } from './lineup.mjs';
+import { loadChannels } from './channels.mjs';
+import { parseCsv, toCsv } from './csv.mjs';
 
 const listen = (server) =>
   new Promise((done) => server.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${server.address().port}`)));
 
 const json = (res, body) => res.end(JSON.stringify(body));
+
+const channels = [{
+  id: 'test-tv',
+  name: 'Test TV',
+  poster: 'tt0000001',
+  seasons: [
+    { number: 1, label: 'mixed', from: 1996, to: 2017 },
+    { number: 2003, label: '2003-2007', from: 2003, to: 2007 },
+  ],
+  shows: [[1, 2001], [2, 2003], [3, 2005], [4, 2019]].map(([n, year]) => ({ id: `tt000000${n}`, name: `Show ${n}`, year })),
+}];
 
 async function start(t, streamNames = ['video']) {
   const asked = [];
@@ -27,35 +40,36 @@ async function start(t, streamNames = ['video']) {
     });
   });
   const upstream = await listen(fake);
-  const addon = createAddon(`${upstream}/manifest.json`, { cinemeta: upstream });
+  const addon = createAddon(`${upstream}/manifest.json`, { cinemeta: upstream, channels });
   const base = await listen(addon);
   t.after(() => { fake.close(); addon.close(); });
   return { asked, get: async (path) => (await fetch(base + path)).json() };
 }
 
-test('each channel only holds aired, regular episodes from its year range', async (t) => {
+test('a channel is one show whose seasons hold their own year ranges', async (t) => {
   const { get } = await start(t);
   const { metas } = await get('/catalog/series/party-channels.json');
-  assert.equal(metas.length, 4);
+  assert.deepEqual(metas.map((m) => m.id), ['party:test-tv']);
 
-  const { meta } = await get('/meta/series/party%3Adisney-2003-2007.json');
-  assert.equal(meta.videos.length, 100);
-  assert.equal(new Set(meta.videos.map((v) => v.id)).size, 100);
-  for (const { id } of meta.videos) assert.match(id, /^party:disney-2003-2007:tt\d+:[12]:\d+$/);
-  const shows = new Set(meta.videos.map((v) => v.id.split(':')[2]));
-  assert.ok(shows.has('tt0300865') && !shows.has('tt0273366'));
+  const { meta } = await get('/meta/series/party%3Atest-tv.json');
+  const showsIn = (n) => [...new Set(meta.videos.filter((v) => v.season === n).map((v) => v.id.split(':')[3]))].sort();
+  assert.deepEqual(showsIn(1), ['tt0000001', 'tt0000002', 'tt0000003']);
+  assert.deepEqual(showsIn(2003), ['tt0000002', 'tt0000003']);
+  assert.equal(new Set(meta.videos.map((v) => v.id)).size, meta.videos.length);
+  // Specials and unaired episodes are left out: 2 seasons of 10 for each of 3 shows.
+  assert.equal(meta.videos.filter((v) => v.season === 1).length, 60);
 });
 
 test('a video id is proxied to its episode with the shared bingeGroup', async (t) => {
   const { asked, get } = await start(t);
-  const { streams } = await get('/stream/series/party%3Adisney-all%3Att0300865%3A1%3A4.json');
+  const { streams } = await get('/stream/series/party%3Atest-tv%3A2003%3Att0300865%3A1%3A4.json');
   assert.deepEqual(streams.map((s) => s.behaviorHints), [{ notWebReady: true, bingeGroup: 'party-channel' }]);
   assert.deepEqual(asked, ['/stream/series/tt0300865:1:4.json']);
 });
 
 test('streams are ordered 720p, 1080p, SD, higher, then uncached', async (t) => {
   const { get } = await start(t, ['F 2160p', 'A 1080p', 'B ⏳ 720p', 'C 480p', 'D 720p', 'E']);
-  const { streams } = await get('/stream/series/party%3Adisney-all%3Att0300865%3A1%3A1.json');
+  const { streams } = await get('/stream/series/party%3Atest-tv%3A1%3Att0300865%3A1%3A1.json');
   assert.deepEqual(streams.map((s) => s.name), ['D 720p', 'A 1080p', 'C 480p', 'E', 'F 2160p', 'B ⏳ 720p']);
 });
 
@@ -70,4 +84,12 @@ test('lineup is stable per seed and never repeats a show back to back', () => {
 test('the broadcast day turns over at 4am', () => {
   assert.equal(broadcastDay(new Date(2026, 11, 18, 3, 59)), '2026-12-17');
   assert.equal(broadcastDay(new Date(2026, 11, 18, 4, 0)), '2026-12-18');
+});
+
+test('the CSV reader copes with spreadsheet output and the channel file loads', () => {
+  const rows = parseCsv('﻿include,name,year\r\nyes,"Lilo & Stitch, ""The Series""",2003\r\nNO,Other,2004\r\n');
+  assert.deepEqual(rows.map((r) => r.name), ['Lilo & Stitch, "The Series"', 'Other']);
+  assert.deepEqual(parseCsv(toCsv(['include', 'name', 'year'], rows)), rows);
+  const [disney] = loadChannels();
+  assert.ok(disney.shows.some((s) => s.id === 'tt0300865'));
 });

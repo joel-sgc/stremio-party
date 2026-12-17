@@ -1,12 +1,23 @@
 # stremio-party
 
-Live-TV style channels for Stremio. Currently Disney Channel shows.
+Live-TV style channels for Stremio. Each TV channel is one Stremio "show", and
+its seasons are year ranges. Each season is a lineup of up to 100 random
+episodes, reshuffled daily at 4am.
 
-Each channel is a lineup of up to 100 random episodes, reshuffled daily at 4am.
-Edit `shows.json` to add or remove shows; channels and their year ranges are in
-`server.mjs`. Episode lists come from Cinemeta.
+## Choosing shows
 
-Deploy `server.mjs`, `lineup.mjs` and `shows.json` together.
+Open `channels/disney-channel.csv` and set `include` to `no` for anything you
+don't want. Keep the header row, and save as CSV. `year` decides which season a
+show lands in, and you can change it. Restart the addon after pulling changes.
+
+## Adding a channel
+
+1. Create `channels/<id>.json` (copy the Disney Channel one). `wikipedia` is the
+   title of the channel's programme list article.
+2. Run `node scripts/build-channel.mjs <id>` to create `channels/<id>.csv`.
+
+Running the builder again keeps your `include` and `year` edits. It was written
+against Disney Channel's article, so check its output for other channels.
 
 ## Run
 
