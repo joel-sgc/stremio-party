@@ -1,36 +1,33 @@
-// Live-TV style channels. Each TV channel is one Stremio "series", and its
-// seasons are year ranges. Streams come from AIOStreams and are re-tagged with
+// Live-TV style channels. Each TV channel is a catalog row, and each of its eras
+// is a Stremio "series" holding one lineup. Streams come from AIOStreams and are re-tagged with
 // one shared bingeGroup.
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { broadcastDay, buildLineup } from './lineup.mjs';
-import { inSeason, loadChannels } from './channels.mjs';
+import { inEra, loadChannels } from './channels.mjs';
 import { airedEpisodes, fetchSeries, mapLimit, CINEMETA } from './cinemeta.mjs';
 
 const EPISODE_TTL = 12 * 60 * 60 * 1000;
 
-const manifest = {
+const manifestFor = (channels) => ({
   id: 'local.stremio-party',
-  version: '0.3.0',
+  version: '0.4.0',
   name: 'Stremio Party',
   description: 'Live-TV style channels',
   resources: ['catalog', 'meta', 'stream'],
   types: ['series'],
   idPrefixes: ['party:'],
-  catalogs: [{ type: 'series', id: 'party-channels', name: 'Party Channels' }],
-};
+  catalogs: channels.map((c) => ({ type: 'series', id: `party-${c.id}`, name: c.name })),
+});
 
-const poster = (imdbId) => `https://images.metahub.space/poster/medium/${imdbId}/img`;
-
-// Stremio can't name seasons, so the description explains what each number holds.
-function previewOf(channel) {
-  const seasons = channel.seasons.map((s) => `Season ${s.number}: ${s.label}`).join('. ');
+function previewOf(channel, era, baseUrl) {
   return {
-    id: `party:${channel.id}`,
+    id: `party:${channel.id}:${era.id}`,
     type: 'series',
-    name: channel.name,
-    poster: poster(channel.poster),
-    description: `Random reruns, reshuffled daily. ${seasons}.`,
+    name: `${channel.name}: ${era.label}`,
+    poster: `${baseUrl}/posters/${era.poster}`,
+    description: `Random ${channel.name} reruns from ${era.from}-${era.to}, reshuffled daily.`,
   };
 }
 
@@ -45,10 +42,10 @@ function rank(stream) {
   return uncached + 2;
 }
 
-// A video id carries its episode (party:<channel>:<season>:<imdb>:<s>:<e>),
+// A video id carries its episode (party:<channel>:<era>:<imdb>:<s>:<e>),
 // so playback doesn't depend on which day's lineup it came from.
 async function streamsFor(videoId, upstream) {
-  const match = videoId.match(/^party:[a-z0-9-]+:\d+:(tt\d+:\d+:\d+)$/);
+  const match = videoId.match(/^party:[a-z0-9-]+:[a-z0-9-]+:(tt\d+:\d+:\d+)$/);
   if (!match) return [];
   const res = await fetch(`${upstream}/stream/series/${match[1]}.json`, {
     signal: AbortSignal.timeout(30_000),
@@ -86,24 +83,21 @@ export function createAddon(
 
   const load = (shows) => mapLimit(shows, 8, async (s) => ({ ...s, episodes: await episodesOf(s) }));
 
-  async function metaFor(channel) {
-    const loaded = await load(channel.shows);
-    const day = broadcastDay(now());
-    const videos = channel.seasons.flatMap((season) => {
-      const seed = `${channel.id}:${season.number}:${day}`;
-      return buildLineup(loaded.filter(inSeason(season)), seed).map(({ show, episode }, i) => ({
-        id: `party:${channel.id}:${season.number}:${show.id}:${episode.season}:${episode.episode}`,
-        title: `${show.name} S${episode.season}E${episode.episode}${episode.name ? ` - ${episode.name}` : ''}`,
-        thumbnail: episode.thumbnail,
-        overview: episode.overview,
-        season: season.number,
-        episode: i + 1,
-        // Synthetic dates: Stremio needs them in the past to autoplay.
-        released: new Date(Date.UTC(2000, 0, 1, 0, 0, season.number * 1000 + i)).toISOString(),
-      }));
-    });
+  async function metaFor(channel, era, baseUrl) {
+    const loaded = await load(channel.shows.filter(inEra(era)));
+    const seed = `${channel.id}:${era.id}:${broadcastDay(now())}`;
+    const videos = buildLineup(loaded, seed).map(({ show, episode }, i) => ({
+      id: `party:${channel.id}:${era.id}:${show.id}:${episode.season}:${episode.episode}`,
+      title: `${show.name} S${episode.season}E${episode.episode}${episode.name ? ` - ${episode.name}` : ''}`,
+      thumbnail: episode.thumbnail,
+      overview: episode.overview,
+      season: 1,
+      episode: i + 1,
+      // Synthetic dates: Stremio needs them in the past to autoplay.
+      released: new Date(Date.UTC(2000, 0, 1, 0, 0, i)).toISOString(),
+    }));
     if (videos.length === 0) throw new Error('no episodes available');
-    return { ...previewOf(channel), videos };
+    return { ...previewOf(channel, era, baseUrl), videos };
   }
 
   const server = createServer(async (req, res) => {
@@ -121,13 +115,27 @@ export function createAddon(
     try {
       const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       console.log(new Date().toISOString(), path);
-      if (path === '/manifest.json') return send(200, manifest);
-      if (path === '/catalog/series/party-channels.json') {
-        return send(200, { metas: channels.map(previewOf) });
+      // Poster links must point back at whichever address the client used.
+      const baseUrl = `${req.headers['x-forwarded-proto'] ?? 'http'}://${req.headers.host}`;
+      if (path === '/manifest.json') return send(200, manifestFor(channels));
+
+      const image = path.match(/^\/posters\/([a-z0-9-]+\.png)$/);
+      if (image) {
+        const png = await readFile(new URL(`./channels/posters/${image[1]}`, import.meta.url)).catch(() => null);
+        if (!png) return send(404, { error: 'not found' });
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
+        return res.end(png);
       }
-      const meta = path.match(/^\/meta\/series\/party:(.+)\.json$/);
+
+      const catalog = path.match(/^\/catalog\/series\/party-([a-z0-9-]+)\.json$/);
+      const row = catalog && channels.find((c) => c.id === catalog[1]);
+      if (row) return send(200, { metas: row.eras.map((e) => previewOf(row, e, baseUrl)) });
+
+      const meta = path.match(/^\/meta\/series\/party:([a-z0-9-]+):([a-z0-9-]+)\.json$/);
       const channel = meta && channels.find((c) => c.id === meta[1]);
-      if (channel) return send(200, { meta: await metaFor(channel) });
+      const era = channel?.eras.find((e) => e.id === meta[2]);
+      if (era) return send(200, { meta: await metaFor(channel, era, baseUrl) });
+
       const stream = path.match(/^\/stream\/series\/(.+)\.json$/);
       if (stream) return send(200, { streams: await streamsFor(stream[1], upstream) });
       send(404, { error: 'not found' });

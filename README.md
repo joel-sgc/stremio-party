@@ -1,13 +1,13 @@
 # stremio-party
 
-Live-TV style channels for Stremio. Each TV channel is one Stremio "show", and
-its seasons are year ranges. Each season is a lineup of up to 100 random
-episodes, reshuffled daily at 4am.
+Live-TV style channels for Stremio. Each TV channel is its own row, with one
+card per era. Each card is a lineup of up to 100 random episodes, reshuffled
+daily at 4am. Eras and their posters are set in `channels/<id>.json`.
 
 ## Choosing shows
 
 Open `channels/disney-channel.csv` and set `include` to `no` for anything you
-don't want. Keep the header row, and save as CSV. `year` decides which season a
+don't want. Keep the header row, and save as CSV. `year` decides which era a
 show lands in, and you can change it. Restart the addon after pulling changes.
 
 ## Adding a channel

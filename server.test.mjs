@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { createAddon } from './server.mjs';
 import { broadcastDay, buildLineup } from './lineup.mjs';
 import { loadChannels } from './channels.mjs';
@@ -14,10 +15,9 @@ const json = (res, body) => res.end(JSON.stringify(body));
 const channels = [{
   id: 'test-tv',
   name: 'Test TV',
-  poster: 'tt0000001',
-  seasons: [
-    { number: 1, label: 'mixed', from: 1996, to: 2017 },
-    { number: 2003, label: '2003-2007', from: 2003, to: 2007 },
+  eras: [
+    { id: 'mix', label: 'Mix', from: 1996, to: 2017, poster: 'disney-channel-mix.png' },
+    { id: '2003-2007', label: '2003-2007', from: 2003, to: 2007, poster: 'disney-channel-2003-2007.png' },
   ],
   shows: [[1, 2001], [2, 2003], [3, 2005], [4, 2019]].map(([n, year]) => ({ id: `tt000000${n}`, name: `Show ${n}`, year })),
 }];
@@ -43,33 +43,41 @@ async function start(t, streamNames = ['video']) {
   const addon = createAddon(`${upstream}/manifest.json`, { cinemeta: upstream, channels });
   const base = await listen(addon);
   t.after(() => { fake.close(); addon.close(); });
-  return { asked, get: async (path) => (await fetch(base + path)).json() };
+  return { asked, base, get: async (path) => (await fetch(base + path)).json() };
 }
 
-test('a channel is one show whose seasons hold their own year ranges', async (t) => {
-  const { get } = await start(t);
-  const { metas } = await get('/catalog/series/party-channels.json');
-  assert.deepEqual(metas.map((m) => m.id), ['party:test-tv']);
+test('a channel is a catalog row with one named show per era', async (t) => {
+  const { get, base } = await start(t);
+  const manifest = await get('/manifest.json');
+  assert.deepEqual(manifest.catalogs, [{ type: 'series', id: 'party-test-tv', name: 'Test TV' }]);
+  const { metas } = await get('/catalog/series/party-test-tv.json');
+  assert.deepEqual(metas.map((m) => m.name), ['Test TV: Mix', 'Test TV: 2003-2007']);
 
-  const { meta } = await get('/meta/series/party%3Atest-tv.json');
-  const showsIn = (n) => [...new Set(meta.videos.filter((v) => v.season === n).map((v) => v.id.split(':')[3]))].sort();
-  assert.deepEqual(showsIn(1), ['tt0000001', 'tt0000002', 'tt0000003']);
-  assert.deepEqual(showsIn(2003), ['tt0000002', 'tt0000003']);
-  assert.equal(new Set(meta.videos.map((v) => v.id)).size, meta.videos.length);
-  // Specials and unaired episodes are left out: 2 seasons of 10 for each of 3 shows.
-  assert.equal(meta.videos.filter((v) => v.season === 1).length, 60);
+  const poster = await fetch(metas[0].poster);
+  assert.ok(metas[0].poster.startsWith(base));
+  assert.equal(poster.headers.get('content-type'), 'image/png');
+
+  const showsIn = async (era) => {
+    const { meta } = await get(`/meta/series/party%3Atest-tv%3A${era}.json`);
+    assert.ok(meta.videos.every((v) => v.season === 1));
+    assert.equal(new Set(meta.videos.map((v) => v.id)).size, meta.videos.length);
+    return { count: meta.videos.length, shows: [...new Set(meta.videos.map((v) => v.id.split(':')[3]))].sort() };
+  };
+  // Specials and unaired episodes are left out: 2 seasons of 10 for each show.
+  assert.deepEqual(await showsIn('mix'), { count: 60, shows: ['tt0000001', 'tt0000002', 'tt0000003'] });
+  assert.deepEqual(await showsIn('2003-2007'), { count: 40, shows: ['tt0000002', 'tt0000003'] });
 });
 
 test('a video id is proxied to its episode with the shared bingeGroup', async (t) => {
   const { asked, get } = await start(t);
-  const { streams } = await get('/stream/series/party%3Atest-tv%3A2003%3Att0300865%3A1%3A4.json');
+  const { streams } = await get('/stream/series/party%3Atest-tv%3A2003-2007%3Att0300865%3A1%3A4.json');
   assert.deepEqual(streams.map((s) => s.behaviorHints), [{ notWebReady: true, bingeGroup: 'party-channel' }]);
   assert.deepEqual(asked, ['/stream/series/tt0300865:1:4.json']);
 });
 
 test('streams are ordered 720p, 1080p, SD, higher, then uncached', async (t) => {
   const { get } = await start(t, ['F 2160p', 'A 1080p', 'B ⏳ 720p', 'C 480p', 'D 720p', 'E']);
-  const { streams } = await get('/stream/series/party%3Atest-tv%3A1%3Att0300865%3A1%3A1.json');
+  const { streams } = await get('/stream/series/party%3Atest-tv%3Amix%3Att0300865%3A1%3A1.json');
   assert.deepEqual(streams.map((s) => s.name), ['D 720p', 'A 1080p', 'C 480p', 'E', 'F 2160p', 'B ⏳ 720p']);
 });
 
@@ -92,4 +100,5 @@ test('the CSV reader copes with spreadsheet output and the channel file loads', 
   assert.deepEqual(parseCsv(toCsv(['include', 'name', 'year'], rows)), rows);
   const [disney] = loadChannels();
   assert.ok(disney.shows.some((s) => s.id === 'tt0300865'));
+  for (const era of disney.eras) assert.ok(existsSync(new URL(`./channels/posters/${era.poster}`, import.meta.url)));
 });

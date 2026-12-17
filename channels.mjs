@@ -1,4 +1,4 @@
-// A channel is channels/<id>.json (name and seasons) plus channels/<id>.csv (shows).
+// A channel is channels/<id>.json (name and eras) plus channels/<id>.csv (shows).
 import { readdirSync, readFileSync } from 'node:fs';
 import { parseCsv } from './csv.mjs';
 
@@ -18,5 +18,4 @@ export function loadChannels(dir = DIR) {
     });
 }
 
-export const inSeason = (season) => (show) =>
-  (season.from === undefined || show.year >= season.from) && (season.to === undefined || show.year <= season.to);
+export const inEra = (era) => (show) => show.year >= era.from && show.year <= era.to;
