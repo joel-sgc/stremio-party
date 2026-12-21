@@ -12,7 +12,7 @@ const EPISODE_TTL = 12 * 60 * 60 * 1000;
 
 const manifestFor = () => ({
   id: 'local.stremio-tv',
-  version: '0.6.0',
+  version: '0.6.1',
   name: 'Stremio TV',
   description: 'Live-TV style channels',
   resources: ['catalog', 'meta', 'stream'],
@@ -25,7 +25,8 @@ function previewOf(channel, era, baseUrl) {
   return {
     id: `tv:${channel.id}:${era.id}`,
     type: 'series',
-    name: era.title ?? (era.label ? `${channel.name}: ${era.label}` : channel.name),
+    name:
+      era.title ?? (era.label ? `${channel.name}: ${era.label}` : channel.name),
     poster: `${baseUrl}/posters/${channel.folder}/${era.poster}`,
     description:
       era.description ??
