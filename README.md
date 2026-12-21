@@ -54,8 +54,8 @@ its output for other channels. It finds each show's IMDb id through Wikidata
 and falls back to a Cinemeta title search, and it backs off on Wikipedia and
 Wikidata rate limits.
 
-The `order` field sets where a channel's cards sit in the row, and `"jr": true`
-marks a Jr. channel. The mixer cards at the end of the row are set in
+The `order` field sets where a channel's cards, or a mixer's card, sit in the
+row, and `"jr": true` marks a Jr. channel. The mixer cards are set in
 `channels/mixers.json`: everything, all non-Jr. channels, and all Jr. channels.
 Mixers take every included show, whatever its year.
 

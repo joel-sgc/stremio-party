@@ -100,11 +100,12 @@ test('one catalog row holds every channel era, then the mixers', async (t) => {
   assert.deepEqual(
     metas.map((m) => m.name),
     [
-      'Test TV: Mix',
-      'Test TV: 2003-2007',
+      // Mixers have an "order" and the test channel has none.
       'Everything',
       'Big Kids',
       'All Jr.',
+      'Test TV: Mix',
+      'Test TV: 2003-2007',
     ],
   );
 

@@ -83,6 +83,12 @@ export function createAddon(
   const cache = new Map();
   // Everything that has cards, in the order they appear in the row.
   const groups = [...channels, mixers];
+  // A channel's "order" places all its cards; each mixer has its own.
+  const cards = groups
+    .flatMap((c) =>
+      c.eras.map((e) => ({ c, e, order: e.order ?? c.order ?? Infinity })),
+    )
+    .sort((a, b) => a.order - b.order);
 
   async function episodesOf(show) {
     const cached = cache.get(show.id);
@@ -158,9 +164,7 @@ export function createAddon(
 
       if (path === '/catalog/series/tv-all.json')
         return send(200, {
-          metas: groups.flatMap((c) =>
-            c.eras.map((e) => previewOf(c, e, baseUrl)),
-          ),
+          metas: cards.map(({ c, e }) => previewOf(c, e, baseUrl)),
         });
 
       const meta = path.match(
