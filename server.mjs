@@ -12,7 +12,7 @@ const EPISODE_TTL = 12 * 60 * 60 * 1000;
 
 const manifestFor = () => ({
   id: 'local.stremio-tv',
-  version: '0.6.1',
+  version: '0.6.2',
   name: 'Stremio TV',
   description: 'Live-TV style channels',
   resources: ['catalog', 'meta', 'stream'],
