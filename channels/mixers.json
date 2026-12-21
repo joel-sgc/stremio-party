@@ -1,5 +1,25 @@
 [
-  { "id": "all", "title": "Everything", "description": "Random reruns from every channel, reshuffled daily.", "poster": "mixer-all.png" },
-  { "id": "main", "jr": false, "title": "Big Kids", "description": "Random reruns from every channel except the Jr. ones, reshuffled daily.", "poster": "mixer-main.png" },
-  { "id": "jr", "jr": true, "title": "All Jr.", "description": "Random reruns from every Jr. channel, reshuffled daily.", "poster": "mixer-jr.png" }
+  {
+    "order": 1,
+    "id": "all",
+    "title": "Everything",
+    "description": "Random reruns from every channel, reshuffled daily.",
+    "poster": "mixer-all.png"
+  },
+  {
+    "order": 2,
+    "id": "main",
+    "jr": false,
+    "title": "Big Kids",
+    "description": "Random reruns from every channel except the Jr. ones, reshuffled daily.",
+    "poster": "mixer-main.png"
+  },
+  {
+    "order": 3,
+    "id": "jr",
+    "jr": true,
+    "title": "All Jr.",
+    "description": "Random reruns from every Jr. channel, reshuffled daily.",
+    "poster": "mixer-jr.png"
+  }
 ]

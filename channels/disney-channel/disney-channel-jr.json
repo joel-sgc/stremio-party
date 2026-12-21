@@ -1,5 +1,5 @@
 {
-  "order": 2,
+  "order": 5,
   "jr": true,
   "name": "Disney Channel Jr.",
   "eras": [{ "id": "all", "poster": "disney-channel-jr.png" }]

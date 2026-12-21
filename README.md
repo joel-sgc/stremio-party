@@ -78,8 +78,23 @@ so put it behind the same HTTPS setup as AIOStreams. Then add
 `https://<your-address>/manifest.json` in Stremio on a computer or phone,
 signed into the same account as the Fire Stick.
 
-After the manifest changes (a new version or new channels), remove and
-reinstall the addon so Stremio re-reads it.
+Show lists, channels, mixers and posters update on their own. Stremio keeps its
+own copy of the manifest, so after the manifest itself changes (the addon's name,
+catalogs or id formats), either reinstall the addon or update it in your account
+with `scripts/update-addon.mjs` (Node 20 or newer). Put these in `stremio.env`,
+which git ignores:
+
+    ADDON_URL='https://<your-address>/manifest.json'
+    STREMIO_EMAIL='you@example.com'
+    STREMIO_PASSWORD='...'
+
+Then run it, with `--dry-run` first to check:
+
+    node --env-file=stremio.env scripts/update-addon.mjs
+
+It backs up your whole addon list before changing it, and `--restore <file>` puts
+a backup back. If you sign in to Stremio with Facebook or Google, set
+`STREMIO_AUTH_KEY` instead of the email and password.
 
 ## Hosting notes
 
