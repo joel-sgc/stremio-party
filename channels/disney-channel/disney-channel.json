@@ -2,9 +2,33 @@
   "name": "Disney Channel",
   "wikipedia": "List of programs broadcast by Disney Channel",
   "eras": [
-    { "id": "mix", "label": "Mix", "from": 1996, "to": 2017, "poster": "disney-channel-mix.png" },
-    { "id": "1996-2002", "label": "1996-2002", "from": 1996, "to": 2002, "poster": "disney-channel-1996-2002.png" },
-    { "id": "2003-2007", "label": "2003-2007", "from": 2003, "to": 2007, "poster": "disney-channel-2003-2007.png" },
-    { "id": "2008-2017", "label": "2008-2017", "from": 2008, "to": 2017, "poster": "disney-channel-2008-2017.png" }
+    {
+      "id": "mix",
+      "label": "Mix",
+      "from": 1996,
+      "to": 2024,
+      "poster": "disney-channel-mix.png"
+    },
+    {
+      "id": "1996-2002",
+      "label": "1996-2002",
+      "from": 1996,
+      "to": 2002,
+      "poster": "disney-channel-1996-2002.png"
+    },
+    {
+      "id": "2003-2007",
+      "label": "2003-2007",
+      "from": 2003,
+      "to": 2007,
+      "poster": "disney-channel-2003-2007.png"
+    },
+    {
+      "id": "2008-2024",
+      "label": "2008-2024",
+      "from": 2008,
+      "to": 2024,
+      "poster": "disney-channel-2008-2024.png"
+    }
   ]
 }

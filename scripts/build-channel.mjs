@@ -1,7 +1,8 @@
-// Builds or refreshes channels/<id>.csv from the channel's Wikipedia programme list.
+// Builds or refreshes channels/<folder>/<id>.csv from the channel's Wikipedia programme list.
 // Usage: node scripts/build-channel.mjs disney-channel
-// Your "include" and "year" edits, and rows you add by hand, are kept.
+// Your "include" and "year" edits, extra columns, and rows you add by hand, are kept.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { channelFiles } from '../channels.mjs';
 import { parseCsv, toCsv } from '../csv.mjs';
 import { airedEpisodes, fetchSeries, mapLimit, CINEMETA } from '../cinemeta.mjs';
 
@@ -10,8 +11,11 @@ const SKIP = /upcoming|in development|programming blocks|movies|see also|notes|r
 
 const id = process.argv[2];
 if (!id) throw new Error('Usage: node scripts/build-channel.mjs <channel-id>');
-const channel = JSON.parse(readFileSync(new URL(`../channels/${id}.json`, import.meta.url)));
-const csvUrl = new URL(`../channels/${id}.csv`, import.meta.url);
+const files = channelFiles().find((c) => c.id === id);
+if (!files) throw new Error(`No ${id}.json in any folder under channels/`);
+const channel = JSON.parse(readFileSync(files.json, 'utf8'));
+if (!channel.wikipedia) throw new Error(`${id}.json has no "wikipedia" article; edit its CSV by hand`);
+const csvUrl = files.csv;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -121,11 +125,13 @@ for (const show of found.filter(Boolean)) if (!shows.has(show.imdb_id)) shows.se
 const previous = existsSync(csvUrl) ? parseCsv(readFileSync(csvUrl, 'utf8')) : [];
 for (const old of previous) {
   const fresh = shows.get(old.imdb_id);
-  if (fresh) Object.assign(fresh, { include: old.include, year: old.year });
+  // Spread keeps columns added by hand, such as notes.
+  if (fresh) Object.assign(fresh, { ...old, ...fresh, include: old.include, year: old.year });
   else shows.set(old.imdb_id, old);
 }
 
 const sorted = [...shows.values()].sort((a, b) => a.year - b.year || a.name.localeCompare(b.name));
-writeFileSync(csvUrl, toCsv(COLUMNS, sorted));
+const columns = [...new Set([...COLUMNS, ...previous.flatMap(Object.keys)])];
+writeFileSync(csvUrl, toCsv(columns, sorted));
 console.log(`${rows.length} table rows, ${sorted.length} shows written, ${unmatched.length} skipped`);
 console.log(unmatched.sort().join('\n'));

@@ -11,23 +11,27 @@ import { airedEpisodes, fetchSeries, mapLimit, CINEMETA } from './cinemeta.mjs';
 const EPISODE_TTL = 12 * 60 * 60 * 1000;
 
 const manifestFor = (channels) => ({
-  id: 'local.stremio-party',
-  version: '0.4.0',
-  name: 'Stremio Party',
+  id: 'local.stremio-tv',
+  version: '0.5.0',
+  name: 'Stremio TV',
   description: 'Live-TV style channels',
   resources: ['catalog', 'meta', 'stream'],
   types: ['series'],
-  idPrefixes: ['party:'],
-  catalogs: channels.map((c) => ({ type: 'series', id: `party-${c.id}`, name: c.name })),
+  idPrefixes: ['tv:'],
+  catalogs: channels.map((c) => ({
+    type: 'series',
+    id: `tv-${c.id}`,
+    name: c.name,
+  })),
 });
 
 function previewOf(channel, era, baseUrl) {
   return {
-    id: `party:${channel.id}:${era.id}`,
+    id: `tv:${channel.id}:${era.id}`,
     type: 'series',
-    name: `${channel.name}: ${era.label}`,
-    poster: `${baseUrl}/posters/${era.poster}`,
-    description: `Random ${channel.name} reruns from ${era.from}-${era.to}, reshuffled daily.`,
+    name: era.label ? `${channel.name}: ${era.label}` : channel.name,
+    poster: `${baseUrl}/posters/${channel.folder}/${era.poster}`,
+    description: `Random ${channel.name} reruns${era.from ? ` from ${era.from}-${era.to}` : ''}, reshuffled daily.`,
   };
 }
 
@@ -42,36 +46,50 @@ function rank(stream) {
   return uncached + 2;
 }
 
-// A video id carries its episode (party:<channel>:<era>:<imdb>:<s>:<e>),
+// A video id carries its episode (tv:<channel>:<era>:<imdb>:<s>:<e>),
 // so playback doesn't depend on which day's lineup it came from.
 async function streamsFor(videoId, upstream) {
-  const match = videoId.match(/^party:[a-z0-9-]+:[a-z0-9-]+:(tt\d+:\d+:\d+)$/);
+  const match = videoId.match(/^tv:[a-z0-9-]+:[a-z0-9-]+:(tt\d+:\d+:\d+)$/);
   if (!match) return [];
   const res = await fetch(`${upstream}/stream/series/${match[1]}.json`, {
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) throw new Error(`upstream returned ${res.status}`);
   const { streams = [] } = await res.json();
-  return streams
-    // Drop info/error entries, which autoplay could otherwise pick.
-    .filter((s) => s.url || s.infoHash)
-    // Stable sort: AIOStreams' own order is kept within each rank.
-    .sort((a, b) => rank(a) - rank(b))
-    .map((s) => ({ ...s, behaviorHints: { ...s.behaviorHints, bingeGroup: 'party-channel' } }));
+  return (
+    streams
+      // Drop info/error entries, which autoplay could otherwise pick.
+      .filter((s) => s.url || s.infoHash)
+      // Stable sort: AIOStreams' own order is kept within each rank.
+      .sort((a, b) => rank(a) - rank(b))
+      .map((s) => ({
+        ...s,
+        behaviorHints: { ...s.behaviorHints, bingeGroup: 'tv-channel' },
+      }))
+  );
 }
 
 export function createAddon(
   aiostreamsUrl,
-  { cinemeta = CINEMETA, now = () => new Date(), channels = loadChannels() } = {},
+  {
+    cinemeta = CINEMETA,
+    now = () => new Date(),
+    channels = loadChannels(),
+  } = {},
 ) {
-  const upstream = aiostreamsUrl.replace(/\/manifest\.json$/, '').replace(/\/$/, '');
+  const upstream = aiostreamsUrl
+    .replace(/\/manifest\.json$/, '')
+    .replace(/\/$/, '');
   const cache = new Map();
 
   async function episodesOf(show) {
     const cached = cache.get(show.id);
     if (cached && Date.now() - cached.at < EPISODE_TTL) return cached.episodes;
     try {
-      const episodes = airedEpisodes(await fetchSeries(show.id, cinemeta), now());
+      const episodes = airedEpisodes(
+        await fetchSeries(show.id, cinemeta),
+        now(),
+      );
       cache.set(show.id, { at: Date.now(), episodes });
       return episodes;
     } catch (err) {
@@ -81,13 +99,14 @@ export function createAddon(
     }
   }
 
-  const load = (shows) => mapLimit(shows, 8, async (s) => ({ ...s, episodes: await episodesOf(s) }));
+  const load = (shows) =>
+    mapLimit(shows, 8, async (s) => ({ ...s, episodes: await episodesOf(s) }));
 
   async function metaFor(channel, era, baseUrl) {
     const loaded = await load(channel.shows.filter(inEra(era)));
     const seed = `${channel.id}:${era.id}:${broadcastDay(now())}`;
     const videos = buildLineup(loaded, seed).map(({ show, episode }, i) => ({
-      id: `party:${channel.id}:${era.id}:${show.id}:${episode.season}:${episode.episode}`,
+      id: `tv:${channel.id}:${era.id}:${show.id}:${episode.season}:${episode.episode}`,
       title: `${show.name} S${episode.season}E${episode.episode}${episode.name ? ` - ${episode.name}` : ''}`,
       thumbnail: episode.thumbnail,
       overview: episode.overview,
@@ -119,25 +138,39 @@ export function createAddon(
       const baseUrl = `${req.headers['x-forwarded-proto'] ?? 'http'}://${req.headers.host}`;
       if (path === '/manifest.json') return send(200, manifestFor(channels));
 
-      const image = path.match(/^\/posters\/([a-z0-9-]+\.png)$/);
+      const image = path.match(/^\/posters\/([a-z0-9-]+)\/([a-z0-9-]+\.png)$/);
       if (image) {
-        const png = await readFile(new URL(`./channels/posters/${image[1]}`, import.meta.url)).catch(() => null);
+        const png = await readFile(
+          new URL(
+            `./channels/${image[1]}/posters/${image[2]}`,
+            import.meta.url,
+          ),
+        ).catch(() => null);
         if (!png) return send(404, { error: 'not found' });
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'max-age=86400',
+        });
         return res.end(png);
       }
 
-      const catalog = path.match(/^\/catalog\/series\/party-([a-z0-9-]+)\.json$/);
+      const catalog = path.match(/^\/catalog\/series\/tv-([a-z0-9-]+)\.json$/);
       const row = catalog && channels.find((c) => c.id === catalog[1]);
-      if (row) return send(200, { metas: row.eras.map((e) => previewOf(row, e, baseUrl)) });
+      if (row)
+        return send(200, {
+          metas: row.eras.map((e) => previewOf(row, e, baseUrl)),
+        });
 
-      const meta = path.match(/^\/meta\/series\/party:([a-z0-9-]+):([a-z0-9-]+)\.json$/);
+      const meta = path.match(
+        /^\/meta\/series\/tv:([a-z0-9-]+):([a-z0-9-]+)\.json$/,
+      );
       const channel = meta && channels.find((c) => c.id === meta[1]);
       const era = channel?.eras.find((e) => e.id === meta[2]);
       if (era) return send(200, { meta: await metaFor(channel, era, baseUrl) });
 
       const stream = path.match(/^\/stream\/series\/(.+)\.json$/);
-      if (stream) return send(200, { streams: await streamsFor(stream[1], upstream) });
+      if (stream)
+        return send(200, { streams: await streamsFor(stream[1], upstream) });
       send(404, { error: 'not found' });
     } catch (err) {
       // Never log the upstream URL: it carries the AIOStreams credentials.

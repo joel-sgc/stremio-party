@@ -1,0 +1,10 @@
+{
+  "name": "Nickelodeon",
+  "wikipedia": "List of programs broadcast by Nickelodeon",
+  "eras": [
+    { "id": "mix", "label": "Mix", "from": 1991, "to": 2019, "poster": "nickelodeon-mix.png" },
+    { "id": "1991-1999", "label": "1991-1999", "from": 1991, "to": 1999, "poster": "nickelodeon-1991-1999.png" },
+    { "id": "2000-2009", "label": "2000-2009", "from": 2000, "to": 2009, "poster": "nickelodeon-2000-2009.png" },
+    { "id": "2010-2019", "label": "2010-2019", "from": 2010, "to": 2019, "poster": "nickelodeon-2010-2019.png" }
+  ]
+}
