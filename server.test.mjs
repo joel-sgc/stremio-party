@@ -228,3 +228,48 @@ test('the CSV reader copes with spreadsheet output and the channel file loads', 
   // An era with no years takes every show.
   assert.ok(channels[1].shows.every(inEra(channels[1].eras[0])));
 });
+
+test('at 4am every real card gets a new lineup and the row stays the same', async (t) => {
+  // Stands in for Cinemeta: every show has 30 aired episodes.
+  const fake = createServer((req, res) => {
+    const videos = Array.from({ length: 30 }, (_, i) => ({
+      season: 1,
+      episode: i + 1,
+      released: '2005-01-01',
+    }));
+    json(res, { meta: { videos } });
+  });
+  const cinemeta = await listen(fake);
+  // Local time, like the server's own clock.
+  let clock = new Date(2026, 11, 21, 12, 0);
+  const addon = createAddon(cinemeta, { cinemeta, now: () => clock });
+  const base = await listen(addon);
+  t.after(() => {
+    fake.close();
+    addon.close();
+  });
+
+  const snapshot = async () => {
+    const res = await fetch(`${base}/catalog/series/tv-all.json`);
+    const { metas } = await res.json();
+    const lineups = new Map();
+    for (const { id, name } of metas) {
+      const { meta } = await (await fetch(`${base}/meta/series/${id}.json`)).json();
+      assert.ok(meta?.videos.length > 0, `${name} has no lineup`);
+      lineups.set(name, meta.videos.map((v) => v.id).join());
+    }
+    return { metas, lineups };
+  };
+
+  const noon = await snapshot();
+  clock = new Date(2026, 11, 22, 3, 59, 59);
+  const before = await snapshot();
+  // Midnight does not change anything.
+  assert.deepEqual(before, noon);
+
+  clock = new Date(2026, 11, 22, 4, 0, 0);
+  const after = await snapshot();
+  assert.deepEqual(after.metas, before.metas);
+  for (const [name, lineup] of after.lineups)
+    assert.notEqual(lineup, before.lineups.get(name), `${name} did not reshuffle`);
+});

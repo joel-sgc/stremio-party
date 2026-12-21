@@ -128,13 +128,13 @@ export function createAddon(
   }
 
   const server = createServer(async (req, res) => {
-    const send = (status, body) => {
+    const send = (status, body, maxAge = 900) => {
       res.writeHead(status, {
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Headers': '*',
         // Keep clients from holding on to yesterday's lineup.
-        'Cache-Control': 'max-age=900',
+        'Cache-Control': `max-age=${maxAge}`,
       });
       res.end(JSON.stringify(body));
     };
@@ -144,7 +144,7 @@ export function createAddon(
       console.log(new Date().toISOString(), path);
       // Poster links must point back at whichever address the client used.
       const baseUrl = `${req.headers['x-forwarded-proto'] ?? 'http'}://${req.headers.host}`;
-      if (path === '/manifest.json') return send(200, manifestFor());
+      if (path === '/manifest.json') return send(200, manifestFor(), 60);
 
       const image = path.match(/^\/posters\/([a-z0-9-]+)\/([a-z0-9-]+\.png)$/);
       if (image) {
@@ -162,10 +162,11 @@ export function createAddon(
         return res.end(png);
       }
 
-      if (path === '/catalog/series/tv-all.json')
-        return send(200, {
-          metas: cards.map(({ c, e }) => previewOf(c, e, baseUrl)),
-        });
+      if (path === '/catalog/series/tv-all.json') {
+        // Short, so a reordered or renamed card shows up quickly.
+        const metas = cards.map(({ c, e }) => previewOf(c, e, baseUrl));
+        return send(200, { metas }, 60);
+      }
 
       const meta = path.match(
         /^\/meta\/series\/tv:([a-z0-9-]+):([a-z0-9-]+)\.json$/,
