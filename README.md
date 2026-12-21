@@ -10,7 +10,7 @@ service + Easynews in the original setup).
 
 ## How it works
 
-- **One catalog row per channel, one series card per era.** Stremio cannot name
+- **One "Stremio TV" row, one series card per era or mixer.** Stremio cannot name
   seasons (a video only has `season` and `episode` numbers), so each era is its
   own named card with its own poster instead.
 - **Video ids carry the content:** `tv:<channel>:<era>:<tt>:<season>:<episode>`.
@@ -53,6 +53,11 @@ you added by hand, plus extra columns. It was written against Disney Channel's a
 its output for other channels. It finds each show's IMDb id through Wikidata
 and falls back to a Cinemeta title search, and it backs off on Wikipedia and
 Wikidata rate limits.
+
+The `order` field sets where a channel's cards sit in the row, and `"jr": true`
+marks a Jr. channel. The mixer cards at the end of the row are set in
+`channels/mixers.json`: everything, all non-Jr. channels, and all Jr. channels.
+Mixers take every included show, whatever its year.
 
 ## Run
 
@@ -105,6 +110,7 @@ Done:
 - Disney Channel Jr.: one card with all its included shows.
 - Nickelodeon: 4 era cards (mix 1991-2019, 1991-1999, 2000-2009, 2010-2019).
 - Nick Jr.: one card with the preschool shows.
+- Three mixer cards: everything, no Jr., and all Jr.
 - Deterministic daily lineups, stream ranking, and a CSV-driven channel
   framework with a builder script.
 - Tests for the catalog, proxying, ranking, lineups, the broadcast day and the

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { createAddon } from './server.mjs';
 import { broadcastDay, buildLineup } from './lineup.mjs';
-import { inEra, loadChannels } from './channels.mjs';
+import { inEra, loadChannels, loadMixers } from './channels.mjs';
 import { parseCsv, toCsv } from './csv.mjs';
 
 const listen = (server) =>
@@ -90,16 +90,22 @@ async function start(t, streamNames = ['video']) {
   };
 }
 
-test('a channel is a catalog row with one named show per era', async (t) => {
+test('one catalog row holds every channel era, then the mixers', async (t) => {
   const { get, base } = await start(t);
   const manifest = await get('/manifest.json');
   assert.deepEqual(manifest.catalogs, [
-    { type: 'series', id: 'tv-test-tv', name: 'Test TV' },
+    { type: 'series', id: 'tv-all', name: 'Stremio TV' },
   ]);
-  const { metas } = await get('/catalog/series/tv-test-tv.json');
+  const { metas } = await get('/catalog/series/tv-all.json');
   assert.deepEqual(
     metas.map((m) => m.name),
-    ['Test TV: Mix', 'Test TV: 2003-2007'],
+    [
+      'Test TV: Mix',
+      'Test TV: 2003-2007',
+      'Everything',
+      'Big Kids',
+      'All Jr.',
+    ],
   );
 
   const poster = await fetch(metas[0].poster);
@@ -118,6 +124,10 @@ test('a channel is a catalog row with one named show per era', async (t) => {
       shows: [...new Set(meta.videos.map((v) => v.id.split(':')[3]))].sort(),
     };
   };
+  // A mixer takes every year. The test channel is not a Jr. channel.
+  const { meta } = await get('/meta/series/tv%3Amixers%3Amain.json');
+  assert.equal(meta.videos.length, 80);
+
   // Specials and unaired episodes are left out: 2 seasons of 10 for each show.
   assert.deepEqual(await showsIn('mix'), {
     count: 60,
@@ -191,6 +201,17 @@ test('the CSV reader copes with spreadsheet output and the channel file loads', 
     channels.map((c) => c.id),
     ['disney-channel', 'disney-channel-jr', 'nickelodeon', 'nickelodeon-jr'],
   );
+  const [all, main, jr] = loadMixers(channels).eras;
+  const ids = (list) => new Set(list.flatMap((c) => c.shows.map((s) => s.id)));
+  assert.equal(all.shows.length, ids(channels).size);
+  assert.equal(main.shows.length, ids(channels.filter((c) => !c.jr)).size);
+  assert.equal(jr.shows.length, ids(channels.filter((c) => c.jr)).size);
+  for (const mixer of [all, main, jr])
+    assert.ok(
+      existsSync(
+        new URL(`./channels/mixers/posters/${mixer.poster}`, import.meta.url),
+      ),
+    );
   for (const channel of channels) {
     assert.ok(channel.shows.length > 0);
     for (const era of channel.eras)

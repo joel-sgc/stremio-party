@@ -22,12 +22,28 @@ export function channelFiles(dir = DIR) {
 }
 
 export function loadChannels(dir = DIR) {
-  return channelFiles(dir).map(({ id, folder, json, csv }) => {
+  const channels = channelFiles(dir).map(({ id, folder, json, csv }) => {
     const shows = parseCsv(readFileSync(csv, 'utf8'))
       .filter((r) => /^tt\d+$/.test(r.imdb_id) && !DROP.has(r.include.toLowerCase()))
       .map((r) => ({ id: r.imdb_id, name: r.name, year: Number(r.year) }));
     return { id, folder, ...JSON.parse(readFileSync(json, 'utf8')), shows };
   });
+  // "order" places a channel in the row. Channels without one go last, by id.
+  return channels.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+}
+
+// Cards that mix channels, from channels/mixers.json. "jr": true takes only the
+// Jr. channels, false only the others, and leaving it out takes all of them.
+// Every included show counts, whatever its year.
+export function loadMixers(channels, dir = DIR) {
+  const eras = JSON.parse(readFileSync(new URL('mixers.json', dir), 'utf8')).map((mixer) => {
+    const shows = channels
+      .filter((c) => mixer.jr === undefined || Boolean(c.jr) === mixer.jr)
+      .flatMap((c) => c.shows);
+    // A show on two channels is only listed once.
+    return { ...mixer, shows: [...new Map(shows.map((s) => [s.id, s])).values()] };
+  });
+  return { id: 'mixers', folder: 'mixers', name: 'Stremio TV', eras };
 }
 
 // An era without "from" or "to" is open on that side.

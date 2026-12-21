@@ -1,4 +1,6 @@
 {
+  "order": 4,
+  "jr": true,
   "name": "Nick Jr.",
   "eras": [{ "id": "all", "poster": "nickelodeon-jr.png" }]
 }

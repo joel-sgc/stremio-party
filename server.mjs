@@ -1,37 +1,35 @@
-// Live-TV style channels. Each TV channel is a catalog row, and each of its eras
+// Live-TV style channels in one catalog row. Each channel era, and each mixer,
 // is a Stremio "series" holding one lineup. Streams come from AIOStreams and are re-tagged with
 // one shared bingeGroup.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { broadcastDay, buildLineup } from './lineup.mjs';
-import { inEra, loadChannels } from './channels.mjs';
+import { inEra, loadChannels, loadMixers } from './channels.mjs';
 import { airedEpisodes, fetchSeries, mapLimit, CINEMETA } from './cinemeta.mjs';
 
 const EPISODE_TTL = 12 * 60 * 60 * 1000;
 
-const manifestFor = (channels) => ({
+const manifestFor = () => ({
   id: 'local.stremio-tv',
-  version: '0.5.0',
+  version: '0.6.0',
   name: 'Stremio TV',
   description: 'Live-TV style channels',
   resources: ['catalog', 'meta', 'stream'],
   types: ['series'],
   idPrefixes: ['tv:'],
-  catalogs: channels.map((c) => ({
-    type: 'series',
-    id: `tv-${c.id}`,
-    name: c.name,
-  })),
+  catalogs: [{ type: 'series', id: 'tv-all', name: 'Stremio TV' }],
 });
 
 function previewOf(channel, era, baseUrl) {
   return {
     id: `tv:${channel.id}:${era.id}`,
     type: 'series',
-    name: era.label ? `${channel.name}: ${era.label}` : channel.name,
+    name: era.title ?? (era.label ? `${channel.name}: ${era.label}` : channel.name),
     poster: `${baseUrl}/posters/${channel.folder}/${era.poster}`,
-    description: `Random ${channel.name} reruns${era.from ? ` from ${era.from}-${era.to}` : ''}, reshuffled daily.`,
+    description:
+      era.description ??
+      `Random ${channel.name} reruns${era.from ? ` from ${era.from}-${era.to}` : ''}, reshuffled daily.`,
   };
 }
 
@@ -75,12 +73,15 @@ export function createAddon(
     cinemeta = CINEMETA,
     now = () => new Date(),
     channels = loadChannels(),
+    mixers = loadMixers(channels),
   } = {},
 ) {
   const upstream = aiostreamsUrl
     .replace(/\/manifest\.json$/, '')
     .replace(/\/$/, '');
   const cache = new Map();
+  // Everything that has cards, in the order they appear in the row.
+  const groups = [...channels, mixers];
 
   async function episodesOf(show) {
     const cached = cache.get(show.id);
@@ -103,7 +104,7 @@ export function createAddon(
     mapLimit(shows, 8, async (s) => ({ ...s, episodes: await episodesOf(s) }));
 
   async function metaFor(channel, era, baseUrl) {
-    const loaded = await load(channel.shows.filter(inEra(era)));
+    const loaded = await load(era.shows ?? channel.shows.filter(inEra(era)));
     const seed = `${channel.id}:${era.id}:${broadcastDay(now())}`;
     const videos = buildLineup(loaded, seed).map(({ show, episode }, i) => ({
       id: `tv:${channel.id}:${era.id}:${show.id}:${episode.season}:${episode.episode}`,
@@ -136,7 +137,7 @@ export function createAddon(
       console.log(new Date().toISOString(), path);
       // Poster links must point back at whichever address the client used.
       const baseUrl = `${req.headers['x-forwarded-proto'] ?? 'http'}://${req.headers.host}`;
-      if (path === '/manifest.json') return send(200, manifestFor(channels));
+      if (path === '/manifest.json') return send(200, manifestFor());
 
       const image = path.match(/^\/posters\/([a-z0-9-]+)\/([a-z0-9-]+\.png)$/);
       if (image) {
@@ -154,17 +155,17 @@ export function createAddon(
         return res.end(png);
       }
 
-      const catalog = path.match(/^\/catalog\/series\/tv-([a-z0-9-]+)\.json$/);
-      const row = catalog && channels.find((c) => c.id === catalog[1]);
-      if (row)
+      if (path === '/catalog/series/tv-all.json')
         return send(200, {
-          metas: row.eras.map((e) => previewOf(row, e, baseUrl)),
+          metas: groups.flatMap((c) =>
+            c.eras.map((e) => previewOf(c, e, baseUrl)),
+          ),
         });
 
       const meta = path.match(
         /^\/meta\/series\/tv:([a-z0-9-]+):([a-z0-9-]+)\.json$/,
       );
-      const channel = meta && channels.find((c) => c.id === meta[1]);
+      const channel = meta && groups.find((c) => c.id === meta[1]);
       const era = channel?.eras.find((e) => e.id === meta[2]);
       if (era) return send(200, { meta: await metaFor(channel, era, baseUrl) });
 
