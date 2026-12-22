@@ -29,7 +29,7 @@ export function broadcastDay(now = new Date()) {
 
 // shows: [{ id, episodes: [...] }]. Picks the show first, so long-running shows
 // don't dominate. Never the same show twice in a row, no repeated episodes.
-export function buildLineup(shows, seed, length = 100) {
+export function buildLineup(shows, seed, length = 200) {
   const random = seededRandom(seed);
   const queues = shows
     .filter((show) => show.episodes.length > 0)
